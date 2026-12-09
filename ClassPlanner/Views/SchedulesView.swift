@@ -386,9 +386,12 @@ private struct CalendarPanel: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 240)
                 Spacer()
-                Button("Calendar options", systemImage: "ellipsis") { showingOptions = true }
-                    .labelStyle(.iconOnly)
-                    .frame(width: 44, height: 44)
+                Button { showingOptions = true } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Calendar options")
             }
             switch mode {
             case .week: WeekCalendar(events: events, highlights: highlights) { selected = $0 }

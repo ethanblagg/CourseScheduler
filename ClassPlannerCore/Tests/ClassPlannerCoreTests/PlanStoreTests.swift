@@ -172,4 +172,45 @@ struct PlanStoreTests {
         blocked.name = "Practice"
         #expect(!course.isBlank && !blocked.isBlank)
     }
+
+    @Test func starsSurviveRelaunchAndFollowEveryEdit() throws {
+        let url = temporaryStore()
+        do {
+            let context = ModelContext(try PlannerStore.makeContainer(storeURL: url))
+            _ = try makeFallPlan(in: context)
+        }
+
+        let context = ModelContext(try PlannerStore.makeContainer(storeURL: url))
+        let plan = try #require(try context.fetch(FetchDescriptor<Plan>()).first)
+        let key = try #require(plan.starredSchedules.first)
+        func offered() throws -> [ScheduleKey] {
+            guard case .ready(let input) = plan.readiness, case .schedules(let results) = try ScheduleSearch.run(input) else { return [] }
+            return results.ordered(by: .shortestGaps, starred: plan.starredSchedules, in: input).map(\.key)
+        }
+        #expect(try offered() == [key])
+
+        plan.orderedCourses[0].color = .pink
+        plan.orderedUnavailableTimes[0].color = .orange
+        #expect(try offered() == [key])
+
+        let calculus = plan.orderedCourses[1].orderedSections[0].orderedMeetings[0]
+        calculus.startMinute = 540
+        calculus.endMinute = 600
+        #expect(try offered().isEmpty)
+        guard case .ready(let blocked) = plan.readiness else {
+            Issue.record("Expected a schedulable plan")
+            return
+        }
+        #expect(ScheduleSearch.schedule(for: key, in: blocked) == nil)
+        #expect(plan.starredSchedules == [key])
+
+        calculus.startMinute = 660
+        calculus.endMinute = 720
+        #expect(try offered() == [key])
+
+        let removed = plan.orderedCourses[0].orderedSections[1]
+        plan.orderedCourses[0].sections.removeAll { $0.id == removed.id }
+        context.delete(removed)
+        #expect(try offered().isEmpty)
+    }
 }
