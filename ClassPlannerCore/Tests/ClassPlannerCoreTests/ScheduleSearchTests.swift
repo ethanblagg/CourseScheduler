@@ -388,3 +388,122 @@ struct ScheduleSearchTests {
         #expect(results.schedules(by: .fewestDays).first?.selections.map(\.courseID) == [chemistry.id, math.id])
     }
 }
+
+struct ScheduleBrowsingTests {
+    private func everyKey(_ input: PlanInput) -> [ScheduleKey] {
+        var keys: [[UUID]] = [[]]
+        for course in input.courses { keys = keys.flatMap { prefix in course.sections.map { prefix + [$0.id] } } }
+        return keys.map { ScheduleKey(sectionIDs: $0) }
+    }
+
+    @Test func aKeyIsValidExactlyWhenTheEngineWouldOfferIt() {
+        for seed in UInt64(1)...60 {
+            let f = randomFixture(seed: seed)
+            let expected = bruteForce(f.input)
+            let offered: [ScheduleKey: Schedule] = {
+                guard let results = f.results() else { return [:] }
+                return Dictionary(uniqueKeysWithValues: results.schedules(by: .fewestDays).map { ($0.key, $0) })
+            }()
+            for key in everyKey(f.input) {
+                let schedule = ScheduleSearch.schedule(for: key, in: f.input)
+                #expect((schedule != nil) == expected.contains(key), "seed \(seed)")
+                if let schedule { #expect(schedule == offered[key], "seed \(seed)") }
+            }
+        }
+    }
+
+    @Test func keysForMissingOrWrongSectionsAreRejected() {
+        var f = Fixture()
+        f.course("A", [("01", [time([.monday], "09:00", "10:00")])])
+        f.course("B", [("01", [time([.tuesday], "09:00", "10:00")]), ("02", [time([.wednesday], "09:00", "10:00")])])
+        let a = f.courses[0].sections[0].id
+        let b1 = f.courses[1].sections[0].id
+        let b2 = f.courses[1].sections[1].id
+        #expect(ScheduleSearch.schedule(for: ScheduleKey(sectionIDs: [a, b1]), in: f.input) != nil)
+        #expect(ScheduleSearch.schedule(for: ScheduleKey(sectionIDs: [a]), in: f.input) == nil)
+        #expect(ScheduleSearch.schedule(for: ScheduleKey(sectionIDs: [b1, b2]), in: f.input) == nil)
+        #expect(ScheduleSearch.schedule(for: ScheduleKey(sectionIDs: [a, UUID()]), in: f.input) == nil)
+        #expect(ScheduleSearch.schedule(for: ScheduleKey(rawValue: ""), in: f.input) == nil)
+        #expect(ScheduleSearch.schedule(for: ScheduleKey(sectionIDs: [a, a]), in: f.input) == nil)
+    }
+
+    @Test func starredSchedulesComeFirstInTheChosenOrderWithoutRepeats() throws {
+        var f = Fixture()
+        for (course, hour) in [("A", 8), ("B", 10), ("C", 12)] {
+            f.course(course, [Weekday.monday, .tuesday, .wednesday, .thursday].enumerated().map { index, day in
+                (String(format: "%02d", index + 1), [time([day], "\(hour):00", "\(hour):50")])
+            })
+        }
+        let results = try #require(f.results(.init(keep: 100)))
+        let plain = results.schedules(by: .fewestDays)
+        let worst = try #require(plain.last)
+        let best = try #require(plain.first)
+
+        let list = results.ordered(by: .fewestDays, starred: [worst.key, best.key], in: f.input)
+        #expect(list.count == 64 && Set(list.map(\.key)).count == 64)
+        #expect(list.prefix(2).map(\.key) == [best.key, worst.key])
+        #expect(Array(list.dropFirst(2).prefix(3)).map(\.key) == plain.dropFirst().prefix(3).map(\.key))
+        #expect(results.ordered(by: .shortestGaps, starred: [], in: f.input) == results.schedules(by: .shortestGaps))
+    }
+
+    @Test func aStarredScheduleOutsideTheKeptListIsStillOffered() throws {
+        var f = Fixture()
+        for (course, hour) in [("A", 8), ("B", 10)] {
+            f.course(course, [Weekday.monday, .tuesday, .wednesday].enumerated().map { index, day in
+                (String(format: "%02d", index + 1), [time([day], "\(hour):00", "\(hour):50")])
+            })
+        }
+        let everything = try #require(f.results(.init(keep: 100)))
+        let results = try #require(f.results(.init(keep: 2)))
+        let outside = try #require(everything.schedules(by: .fewestDays).last)
+        #expect(!results.schedules(by: .fewestDays).map(\.key).contains(outside.key))
+        let list = results.ordered(by: .fewestDays, starred: [outside.key], in: f.input)
+        #expect(list.map(\.key) == [outside.key] + results.schedules(by: .fewestDays).map(\.key))
+    }
+
+    @Test func starsDropOutWhenAnEditMakesTheScheduleInvalid() throws {
+        var f = Fixture()
+        f.course("A", [("01", [time([.monday], "09:00", "10:00")]), ("02", [time([.tuesday], "09:00", "10:00")])])
+        f.course("B", [("01", [time([.wednesday], "09:00", "10:00")])])
+        let results = try #require(f.results())
+        let starred = try #require(results.schedules(by: .fewestDays).first)
+        #expect(results.ordered(by: .fewestDays, starred: [starred.key], in: f.input).first == starred)
+
+        var blocked = f
+        blocked.unavailable("Work", [time([.monday, .tuesday], "09:30", "10:30")])
+        #expect(ScheduleSearch.schedule(for: starred.key, in: blocked.input) == nil)
+        #expect(blocked.outcome().isNoFit)
+
+        var overlapping = f
+        overlapping.course("C", [("01", [time([.monday], "09:30", "10:30")])])
+        let stillValid = try #require(overlapping.results())
+        let rejected = results.schedules(by: .fewestDays).first { ScheduleSearch.schedule(for: $0.key, in: overlapping.input) == nil }
+        #expect(rejected != nil)
+        #expect(stillValid.ordered(by: .fewestDays, starred: [starred.key], in: overlapping.input).allSatisfy { bruteForce(overlapping.input).contains($0.key) })
+    }
+
+    @Test func oneValidAlternativeAndTheLimitsAreReported() throws {
+        var f = Fixture()
+        f.course("A", [("01", [time([.monday], "09:00", "10:00")])])
+        let single = try #require(f.results())
+        #expect(single.totalCount == 1 && single.isExhaustive && single.keptCount == 1)
+        #expect(single.schedules(by: .fewestDays) == single.schedules(by: .shortestGaps))
+
+        var many = Fixture()
+        for (course, hour) in [("A", 8), ("B", 10), ("C", 12)] {
+            many.course(course, [Weekday.monday, .tuesday, .wednesday, .thursday].enumerated().map { index, day in
+                (String(format: "%02d", index + 1), [time([day], "\(hour):00", "\(hour):50")])
+            })
+        }
+        let capped = try #require(many.results(.init(keep: 10)))
+        #expect(capped.totalCount == 64 && capped.keptCount == 10 && capped.isExhaustive)
+        let stopped = try #require(many.results(.init(nodeBudget: 10)))
+        #expect(!stopped.isExhaustive)
+    }
+}
+
+private extension ScheduleOutcome {
+    var isNoFit: Bool {
+        if case .noneFit = self { true } else { false }
+    }
+}

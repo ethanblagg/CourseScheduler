@@ -16,6 +16,13 @@
 - Two orderings: `fewestDays` (days, then gaps) and `shortestGaps` (gaps, then days); ties go to the earlier first class, then the earlier last class, then the key. Results keep the best 500 per ordering, with `totalCount` for all of them. `isExhaustive` is false if the 2,000,000-step budget stopped the search, in which case `totalCount` is a lower bound.
 - Call `ScheduleSearch.outcome(for:)` from the UI. It runs off the main actor and stops when its task is cancelled. Results don't depend on input order.
 
+### Schedules screen
+
+- `SchedulesView` runs the search from `plan.readiness` and shows a result only when it was computed for the plan's current input, so edits show "Checking schedules" instead of stale results. Incomplete input shows a "Finish …" button; `.inconclusive` and a stopped search (`isExhaustive == false`) say so and never read as complete.
+- Ordering (`Fewest days` / `Shortest gaps`) is a global `@AppStorage` preference. The schedule on screen is tracked by key, so changing the order or starring keeps your place. `ScheduleResults.ordered` puts starred schedules first; each star is re-checked with `ScheduleSearch.schedule(for:in:)`, so a starred schedule that an edit made invalid disappears and one outside the kept 500 still shows.
+- Summary labels: days on campus, gaps between classes, first class, last class (class meetings only). Each course's chosen section and all its meetings are listed below the calendar and open the course editor.
+- When nothing fits, `Plan.noFitReport` turns the engine's explanation into reasons (blocked course, or courses that don't fit together) with the meeting-level clashes, each with Edit buttons for the courses and unavailable times involved. The conflict calendar is labeled "Conflicting times, not a schedule", has no star, and never offers a schedule. The text never claims these are the only conflicts.
+
 ### Calendar
 
 - `CalendarLayout` (core) decides the visible days, hour range, and side-by-side lanes; the SwiftUI `WeekCalendar` only draws it. Event heights always match real durations: short meetings get thin blocks without text, and details come from tapping or VoiceOver.
@@ -38,7 +45,7 @@ UI tests (`ClassPlannerUITests`, about two minutes) drive the entry flows in the
 TEST_RUNNER_SCREENSHOT_DIR=/tmp/class-planner-shots xcodebuild -project ClassPlanner.xcodeproj -scheme ClassPlanner -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath .build/DerivedData test
 ```
 
-Debug launch arguments: `-ui-testing` uses an in-memory store and resets calendar settings, `-seed-sample` adds the Fall 2026 sample plan (CHEM 101 with three sections, MATH 120, Work, Weekend shift), and `-seed-display` adds a plan for checking the calendar (early and late classes, a 15-minute meeting, a Saturday lab, a Sunday shift, long names).
+Debug launch arguments: `-ui-testing` uses an in-memory store and resets calendar settings, `-seed-sample` adds the Fall 2026 sample plan (CHEM 101 with three sections, MATH 120, Work, Weekend shift), and `-seed-conflicts` adds two no-fit plans ("Conflict work": a lab overlapping Work; "Conflict courses": two courses that always overlap), `-seed-display` adds a plan for checking the calendar (early and late classes, a 15-minute meeting, a Saturday lab, a Sunday shift, long names).
 
 Deletes follow the Undo pattern: `remove…` returns a snapshot, the app saves and shows the Undo prompt (`UndoCenter`), and `restore(_:)` brings back the same IDs and values. If the simulator is missing, create it with `xcrun simctl create "iPhone 17" com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0`.
 
@@ -55,7 +62,7 @@ Design preferences from review:
 - When nothing fits, explain it on the schedules screen; don't add a separate page or force the user to choose what to edit.
 - New plans default to the upcoming term name, with " (2)" and so on for duplicates.
 - No sample data or extra decisions in the app. A first launch goes straight into an empty plan; the bottom button always names the next step.
-- Schedules always reflect the current inputs. Starring marks schedules you like and puts them first; there are no saved copies. If an edit means a starred schedule no longer fits, it drops out.
+- Schedules always reflect the current inputs. Starring marks schedules you like and puts them first; there are no saved copies, named choices, or "current schedule" (decided for #8; add later only if needed). If an edit means a starred schedule no longer fits, it drops out.
 
 v1 limits: meetings repeat weekly for the whole term (no alternating weeks, holidays, overnight classes, or TBA times). Back-to-back classes are allowed; there is no travel-time buffer.
 

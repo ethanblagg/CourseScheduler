@@ -86,6 +86,10 @@ enum TimeText {
         "\(days(time.weekdays, weekStart: .monday)) \(range(time))"
     }
 
+    static func duration(_ minutes: Int) -> String {
+        [minutes >= 60 ? "\(minutes / 60) hr" : nil, minutes % 60 > 0 ? "\(minutes % 60) min" : nil].compactMap { $0 }.joined(separator: " ")
+    }
+
     static func hour(_ hour: Int) -> String {
         clock((hour % 24) * 60)
             .replacingOccurrences(of: ":00", with: "")

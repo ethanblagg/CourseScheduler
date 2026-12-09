@@ -33,9 +33,7 @@ extension Plan {
         let classes = orderedCourses.flatMap { course in
             course.orderedSections.filter { selected.contains($0.id) }.flatMap { section in
                 section.orderedMeetings.compactMap { meeting in
-                    meeting.weeklyTime.map {
-                        PlannerEvent(kind: .course(courseID: course.id, sectionID: section.id, meetingID: meeting.id), code: course.code.trimmingCharacters(in: .whitespaces), name: course.name.trimmingCharacters(in: .whitespaces), sectionLabel: section.label, meetingLabel: meeting.label, color: course.color, time: $0, isConflict: false)
-                    }
+                    meeting.weeklyTime.map { classEvent(course, section, meeting, $0) }
                 }
             }
         }
@@ -45,11 +43,17 @@ extension Plan {
     public var unavailableEvents: [PlannerEvent] {
         orderedUnavailableTimes.flatMap { blocked in
             blocked.orderedSlots.compactMap { slot in
-                slot.weeklyTime.map {
-                    PlannerEvent(kind: .unavailable(id: blocked.id, slotID: slot.id), code: "", name: blocked.name.trimmingCharacters(in: .whitespaces), sectionLabel: "", meetingLabel: "", color: blocked.color, time: $0, isConflict: false)
-                }
+                slot.weeklyTime.map { unavailableEvent(blocked, slot, $0) }
             }
         }
+    }
+
+    func classEvent(_ course: Course, _ section: CourseSection, _ meeting: Meeting, _ time: WeeklyTime) -> PlannerEvent {
+        PlannerEvent(kind: .course(courseID: course.id, sectionID: section.id, meetingID: meeting.id), code: course.code.trimmingCharacters(in: .whitespaces), name: course.name.trimmingCharacters(in: .whitespaces), sectionLabel: section.label, meetingLabel: meeting.label, color: course.color, time: time, isConflict: false)
+    }
+
+    func unavailableEvent(_ blocked: UnavailableTime, _ slot: TimeSlot, _ time: WeeklyTime) -> PlannerEvent {
+        PlannerEvent(kind: .unavailable(id: blocked.id, slotID: slot.id), code: "", name: blocked.name.trimmingCharacters(in: .whitespaces), sectionLabel: "", meetingLabel: "", color: blocked.color, time: time, isConflict: false)
     }
 }
 

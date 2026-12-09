@@ -54,7 +54,7 @@ struct PlanView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let entry = firstUnfinished {
+            if let entry = plan.firstUnfinished {
                 Button {
                     router.path.append(entry.route)
                 } label: {
@@ -77,22 +77,15 @@ struct PlanView: View {
                 .padding()
             }
         }
-        .task(id: plan.readiness) { outcome = await plan.scheduleOutcome() }
+        .task(id: plan.readiness) {
+            outcome = nil
+            outcome = await plan.scheduleOutcome()
+        }
         .onChange(of: editingName) { _, editing in
             if !editing { restoreBlankName() }
         }
         .onDisappear {
             if deleting { delete() } else { restoreBlankName() }
-        }
-    }
-
-    private var firstUnfinished: (title: String, route: Route)? {
-        guard case .incomplete(let entries) = plan.readiness, let entry = entries.first else { return nil }
-        switch entry {
-        case .course(let id):
-            return plan.courses.first { $0.id == id }.map { ($0.title, .course($0, isNew: false)) }
-        case .unavailable(let id):
-            return plan.unavailableTimes.first { $0.id == id }.map { ($0.title, .unavailable($0, isNew: false)) }
         }
     }
 

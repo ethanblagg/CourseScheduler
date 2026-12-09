@@ -94,6 +94,14 @@ public struct ScheduleResults: Hashable, Sendable {
     }
 }
 
+extension ScheduleResults {
+    public func ordered(by order: ScheduleOrder, starred: [ScheduleKey], in input: PlanInput) -> [Schedule] {
+        let valid = Set(starred).compactMap { ScheduleSearch.schedule(for: $0, in: input) }.sorted(by: order.areInIncreasingOrder)
+        let first = Set(valid.map(\.key))
+        return valid + schedules(by: order).filter { !first.contains($0.key) }
+    }
+}
+
 public struct ClassMeetingRef: Hashable, Sendable {
     public let courseID: UUID
     public let sectionID: UUID
@@ -149,6 +157,24 @@ public enum ScheduleSearch {
         }
         if walker.exhausted { return .inconclusive }
         return .noneFit(try space.explanation(options: options, isCancelled: isCancelled))
+    }
+
+    public static func schedule(for key: ScheduleKey, in input: PlanInput) -> Schedule? {
+        let ids = key.rawValue.split(separator: "|").compactMap { UUID(uuidString: String($0)) }
+        guard !input.courses.isEmpty, ids.count == input.courses.count, Set(ids).count == ids.count else { return nil }
+        let wanted = Set(ids)
+        var picked: [(selection: Selection, times: [WeeklyTime])] = []
+        for course in input.courses {
+            let matches = course.sections.filter { wanted.contains($0.id) }
+            guard matches.count == 1, let section = matches.first else { return nil }
+            picked.append((Selection(courseID: course.id, sectionID: section.id), section.meetings.map(\.time)))
+        }
+        let blocked = input.unavailable.flatMap { $0.times.map(\.time) }
+        for (index, own) in picked.enumerated() {
+            if own.times.contains(where: { time in blocked.contains { time.overlap(with: $0) != nil } }) { return nil }
+            for other in picked[(index + 1)...] where own.times.contains(where: { time in other.times.contains { time.overlap(with: $0) != nil } }) { return nil }
+        }
+        return Schedule(key: ScheduleKey(sectionIDs: ids), selections: picked.map(\.selection), summary: ScheduleSummary(classTimes: picked.flatMap(\.times)))
     }
 
     @concurrent

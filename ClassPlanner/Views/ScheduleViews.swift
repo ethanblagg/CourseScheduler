@@ -4,6 +4,33 @@ import SwiftUI
 enum CalendarSettings {
     static let showWeekends = "showWeekends"
     static let weekStart = "weekStart"
+    static let scheduleOrder = "scheduleOrder"
+}
+
+extension ScheduleOrder {
+    init(storageName: String) {
+        self = storageName == ScheduleOrder.shortestGaps.storageName ? .shortestGaps : .fewestDays
+    }
+
+    var storageName: String {
+        self == .shortestGaps ? "shortestGaps" : "fewestDays"
+    }
+
+    var title: String {
+        self == .shortestGaps ? "Shortest gaps" : "Fewest days"
+    }
+}
+
+extension Plan {
+    var firstUnfinished: (title: String, route: Route)? {
+        guard case .incomplete(let entries) = readiness, let entry = entries.first else { return nil }
+        switch entry {
+        case .course(let id):
+            return courses.first { $0.id == id }.map { ($0.title, .course($0, isNew: false)) }
+        case .unavailable(let id):
+            return unavailableTimes.first { $0.id == id }.map { ($0.title, .unavailable($0, isNew: false)) }
+        }
+    }
 }
 
 extension Plan {
@@ -24,55 +51,6 @@ extension ScheduleOutcome {
         case .inconclusive: return "Too many to check"
         case .noCourses: return "Schedules"
         }
-    }
-}
-
-struct SchedulesView: View {
-    enum Mode: String, CaseIterable, Identifiable {
-        case week = "Week"
-        case agenda = "Agenda"
-        var id: String { rawValue }
-    }
-
-    @Bindable var plan: Plan
-    @State private var outcome: ScheduleOutcome?
-    @State private var mode = Mode.week
-    @State private var selected: PlannerEvent?
-    @State private var showingOptions = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(outcome?.headline ?? "Schedules")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                if case .schedules(let results) = outcome, let schedule = results.schedules(by: .fewestDays).first {
-                    HStack {
-                        Picker("View", selection: $mode) {
-                            ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 240)
-                        Spacer()
-                        Button("Calendar options", systemImage: "ellipsis") { showingOptions = true }
-                            .labelStyle(.iconOnly)
-                            .frame(width: 44, height: 44)
-                    }
-                    let events = plan.events(for: schedule)
-                    switch mode {
-                    case .week: WeekCalendar(events: events) { selected = $0 }
-                    case .agenda: AgendaList(events: events) { selected = $0 }
-                    }
-                }
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 24)
-        }
-        .background(Color(.systemGroupedBackground))
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: plan.readiness) { outcome = await plan.scheduleOutcome() }
-        .sheet(item: $selected) { EventDetail(plan: plan, event: $0) }
-        .sheet(isPresented: $showingOptions) { CalendarOptions() }
     }
 }
 

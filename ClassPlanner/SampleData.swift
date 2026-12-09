@@ -39,6 +39,39 @@ enum SampleData {
         try? context.save()
     }
 
+    static func seedConflicts(in context: ModelContext) {
+        func set(_ fields: some WeeklyTimeFields, _ days: [Weekday], _ start: Int, _ end: Int) {
+            fields.weekdays = Weekdays(days: days)
+            fields.startMinute = start
+            fields.endMinute = end
+        }
+        func course(in plan: Plan, _ code: String, _ sections: [[(String, [Weekday], Int, Int)]]) {
+            let course = plan.addCourse()
+            course.code = code
+            for (index, meetings) in sections.enumerated() {
+                let section = index == 0 ? course.orderedSections[0] : course.addSection()
+                for (offset, meeting) in meetings.enumerated() {
+                    let entry = offset == 0 ? section.orderedMeetings[0] : section.addMeeting()
+                    entry.label = meeting.0
+                    set(entry, meeting.1, meeting.2, meeting.3)
+                }
+            }
+        }
+        let work = Plan(name: "Conflict work", createdAt: Date(timeIntervalSince1970: 1_760_000_000))
+        context.insert(work)
+        course(in: work, "CHEM 101", [[("Lecture", [.monday], 540, 600), ("Lab", [.tuesday], 900, 960)]])
+        let job = work.addUnavailableTime()
+        job.name = "Work"
+        set(job.orderedSlots[0], [.tuesday], 840, 1020)
+        set(job.addSlot(), [.friday], 540, 600)
+
+        let courses = Plan(name: "Conflict courses", createdAt: Date(timeIntervalSince1970: 1_750_000_000))
+        context.insert(courses)
+        course(in: courses, "ENGL 100", [[("Lecture", [.monday], 540, 600)], [("Lecture", [.monday], 600, 660)]])
+        course(in: courses, "MATH 120", [[("Lecture", [.monday], 570, 630)]])
+        try? context.save()
+    }
+
     static func seedDisplay(in context: ModelContext) {
         let plan = Plan(name: "Display test", createdAt: Date(timeIntervalSince1970: 1_770_000_000))
         context.insert(plan)
